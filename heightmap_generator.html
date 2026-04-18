@@ -1,0 +1,763 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<title>Heightmap Generator для UE5 — Settlers-style</title>
+<style>
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+    background: #1a1d23;
+    color: #e0e0e0;
+    min-height: 100vh;
+  }
+  .container {
+    display: grid;
+    grid-template-columns: 360px 1fr;
+    gap: 20px;
+    padding: 20px;
+    max-width: 1600px;
+    margin: 0 auto;
+  }
+  @media (max-width: 900px) {
+    .container { grid-template-columns: 1fr; }
+  }
+  h1 {
+    grid-column: 1 / -1;
+    margin: 0 0 10px;
+    font-size: 22px;
+    color: #7ab8ff;
+  }
+  .panel {
+    background: #252a33;
+    border-radius: 10px;
+    padding: 18px;
+    border: 1px solid #343a45;
+  }
+  .section-title {
+    font-size: 13px;
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+    color: #7ab8ff;
+    margin: 16px 0 8px;
+    padding-bottom: 4px;
+    border-bottom: 1px solid #343a45;
+  }
+  .section-title:first-child { margin-top: 0; }
+  label {
+    display: block;
+    font-size: 13px;
+    margin: 10px 0 4px;
+    color: #b0b8c4;
+  }
+  .row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  input[type="range"] {
+    flex: 1;
+    accent-color: #7ab8ff;
+  }
+  .val {
+    min-width: 42px;
+    font-family: 'Courier New', monospace;
+    font-size: 12px;
+    color: #7ab8ff;
+    text-align: right;
+  }
+  select, input[type="number"] {
+    width: 100%;
+    padding: 6px 8px;
+    background: #1a1d23;
+    border: 1px solid #343a45;
+    color: #e0e0e0;
+    border-radius: 4px;
+    font-size: 13px;
+  }
+  button {
+    width: 100%;
+    padding: 10px;
+    background: #4a9eff;
+    color: white;
+    border: none;
+    border-radius: 6px;
+    font-size: 14px;
+    font-weight: 600;
+    cursor: pointer;
+    margin-top: 8px;
+    transition: background 0.2s;
+  }
+  button:hover { background: #5fadff; }
+  button.secondary {
+    background: #3a4452;
+  }
+  button.secondary:hover { background: #4a5464; }
+  .preview-wrap {
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+  }
+  .canvas-row {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 16px;
+  }
+  @media (max-width: 700px) {
+    .canvas-row { grid-template-columns: 1fr; }
+  }
+  canvas {
+    width: 100%;
+    height: auto;
+    display: block;
+    border-radius: 6px;
+    background: #000;
+    image-rendering: pixelated;
+  }
+  .canvas-label {
+    font-size: 12px;
+    color: #b0b8c4;
+    margin-bottom: 6px;
+    text-align: center;
+  }
+  .info {
+    font-size: 12px;
+    color: #8892a0;
+    line-height: 1.5;
+    margin-top: 8px;
+    padding: 10px;
+    background: #1a1d23;
+    border-radius: 6px;
+    border-left: 3px solid #4a9eff;
+  }
+  .checkbox-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin: 8px 0;
+  }
+  .checkbox-row input { accent-color: #7ab8ff; }
+  .checkbox-row label { margin: 0; cursor: pointer; }
+  .btn-row {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+  }
+  .preset-row {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 6px;
+    margin-top: 4px;
+  }
+  .preset-row button {
+    margin-top: 0;
+    padding: 6px;
+    font-size: 12px;
+    background: #2d3440;
+  }
+  .preset-row button:hover { background: #3a4452; }
+  .status {
+    font-size: 12px;
+    color: #7ab8ff;
+    text-align: center;
+    padding: 4px;
+    min-height: 18px;
+  }
+</style>
+</head>
+<body>
+<div class="container">
+  <h1>🏔️ Генератор карт высот для UE5 (Settlers-style)</h1>
+
+  <div class="panel">
+    <div class="section-title">Пресеты ландшафта</div>
+    <div class="preset-row">
+      <button onclick="applyPreset('settlers')">🌿 Settlers-like</button>
+      <button onclick="applyPreset('islands')">🏝️ Острова</button>
+      <button onclick="applyPreset('mountains')">⛰️ Горы</button>
+      <button onclick="applyPreset('valley')">🏞️ Долина</button>
+      <button onclick="applyPreset('plains')">🌾 Равнины</button>
+      <button onclick="applyPreset('canyons')">🏜️ Каньоны</button>
+    </div>
+
+    <div class="section-title">Размер (UE5 Landscape)</div>
+    <label>Разрешение</label>
+    <select id="size">
+      <option value="253">253×253 (мини, тест)</option>
+      <option value="505" selected>505×505 (маленькая карта)</option>
+      <option value="1009">1009×1009 (средняя)</option>
+      <option value="2017">2017×2017 (большая)</option>
+      <option value="4033">4033×4033 (огромная)</option>
+    </select>
+
+    <div class="section-title">Сид</div>
+    <div class="row">
+      <input type="number" id="seed" value="42" style="flex:1">
+      <button class="secondary" style="width:auto; margin-top:0; padding:6px 10px;" onclick="randomSeed()">🎲</button>
+    </div>
+
+    <div class="section-title">Noise (Perlin/FBM)</div>
+    <label>Масштаб шума <span class="val" id="scaleVal">3.5</span></label>
+    <input type="range" id="scale" min="1" max="10" step="0.1" value="3.5">
+
+    <label>Октавы <span class="val" id="octavesVal">6</span></label>
+    <input type="range" id="octaves" min="1" max="10" step="1" value="6">
+
+    <label>Persistence <span class="val" id="persistenceVal">0.5</span></label>
+    <input type="range" id="persistence" min="0.1" max="1" step="0.05" value="0.5">
+
+    <label>Lacunarity <span class="val" id="lacunarityVal">2.0</span></label>
+    <input type="range" id="lacunarity" min="1.5" max="4" step="0.1" value="2.0">
+
+    <div class="section-title">Форма рельефа</div>
+    <label>Высота гор (exponent) <span class="val" id="exponentVal">1.8</span></label>
+    <input type="range" id="exponent" min="0.5" max="4" step="0.1" value="1.8">
+
+    <label>Уровень воды <span class="val" id="waterVal">0.30</span></label>
+    <input type="range" id="water" min="0" max="0.8" step="0.01" value="0.30">
+
+    <label>Сглаживание террас <span class="val" id="terraceVal">0</span></label>
+    <input type="range" id="terrace" min="0" max="20" step="1" value="0">
+
+    <div class="checkbox-row">
+      <input type="checkbox" id="island" checked>
+      <label for="island">Островной режим (края опущены)</label>
+    </div>
+
+    <label>Сила островного эффекта <span class="val" id="islandStrengthVal">0.6</span></label>
+    <input type="range" id="islandStrength" min="0" max="1.5" step="0.05" value="0.6">
+
+    <div class="section-title">Действия</div>
+    <button onclick="generate()">🔄 Сгенерировать</button>
+    <div class="btn-row">
+      <button class="secondary" onclick="download16bit()">💾 PNG 16-bit</button>
+      <button class="secondary" onclick="downloadRAW()">💾 RAW (.r16)</button>
+    </div>
+    <div class="status" id="status"></div>
+
+    <div class="info">
+      <strong>Импорт в UE5:</strong><br>
+      1. Landscape Mode → Manage → New<br>
+      2. Import from File → выбери PNG или .r16<br>
+      3. Section Size: 63×63 или 127×127<br>
+      4. Z Scale: ~100 для нормальных гор<br>
+      <br>
+      <strong>Совет для Settlers-like:</strong> используй пресет "Settlers-like" + небольшой размер (505 или 1009), и получишь классический ландшафт с холмами и долинами.
+    </div>
+  </div>
+
+  <div class="preview-wrap">
+    <div class="panel">
+      <div class="canvas-row">
+        <div>
+          <div class="canvas-label">📊 Карта высот (grayscale)</div>
+          <canvas id="heightCanvas" width="512" height="512"></canvas>
+        </div>
+        <div>
+          <div class="canvas-label">🎨 Цветной превью (биомы)</div>
+          <canvas id="colorCanvas" width="512" height="512"></canvas>
+        </div>
+      </div>
+    </div>
+
+    <div class="panel">
+      <div class="section-title">Как это работает</div>
+      <div style="font-size:13px; line-height:1.6; color:#b0b8c4;">
+        Используется <strong>Fractal Brownian Motion (FBM)</strong> на основе Perlin noise — стандарт для процедурных ландшафтов.
+        Несколько октав шума накладываются с разной частотой и амплитудой, создавая натурально выглядящий рельеф.
+        <br><br>
+        <strong>Экспонента</strong> усиливает горы и делает низины более плоскими — хорошо для Settlers-style.
+        <strong>Островной режим</strong> добавляет радиальный градиент, опускающий края карты для создания замкнутых уровней.
+        <strong>Террасы</strong> квантуют высоты — полезно для пошаговых уровней или визуального стиля "plateau".
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+// =============== Seeded Random ===============
+function mulberry32(seed) {
+  return function() {
+    let t = seed += 0x6D2B79F5;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+// =============== Perlin Noise ===============
+class PerlinNoise {
+  constructor(seed) {
+    const rng = mulberry32(seed);
+    this.perm = new Uint8Array(512);
+    const p = new Uint8Array(256);
+    for (let i = 0; i < 256; i++) p[i] = i;
+    // Fisher-Yates shuffle
+    for (let i = 255; i > 0; i--) {
+      const j = Math.floor(rng() * (i + 1));
+      [p[i], p[j]] = [p[j], p[i]];
+    }
+    for (let i = 0; i < 512; i++) this.perm[i] = p[i & 255];
+  }
+  fade(t) { return t * t * t * (t * (t * 6 - 15) + 10); }
+  lerp(a, b, t) { return a + t * (b - a); }
+  grad(hash, x, y) {
+    const h = hash & 3;
+    const u = h < 2 ? x : y;
+    const v = h < 2 ? y : x;
+    return ((h & 1) ? -u : u) + ((h & 2) ? -v : v);
+  }
+  noise2D(x, y) {
+    const xi = Math.floor(x) & 255;
+    const yi = Math.floor(y) & 255;
+    const xf = x - Math.floor(x);
+    const yf = y - Math.floor(y);
+    const u = this.fade(xf);
+    const v = this.fade(yf);
+    const a = this.perm[xi] + yi;
+    const b = this.perm[xi + 1] + yi;
+    const aa = this.perm[a];
+    const ab = this.perm[a + 1];
+    const ba = this.perm[b];
+    const bb = this.perm[b + 1];
+    const x1 = this.lerp(this.grad(aa, xf, yf), this.grad(ba, xf - 1, yf), u);
+    const x2 = this.lerp(this.grad(ab, xf, yf - 1), this.grad(bb, xf - 1, yf - 1), u);
+    return (this.lerp(x1, x2, v) + 1) * 0.5; // 0..1
+  }
+  fbm(x, y, octaves, persistence, lacunarity) {
+    let total = 0, amp = 1, freq = 1, maxVal = 0;
+    for (let i = 0; i < octaves; i++) {
+      total += this.noise2D(x * freq, y * freq) * amp;
+      maxVal += amp;
+      amp *= persistence;
+      freq *= lacunarity;
+    }
+    return total / maxVal;
+  }
+}
+
+// =============== State ===============
+let heightData = null;
+let currentSize = 505;
+
+// =============== UI bindings ===============
+const sliders = ['scale', 'octaves', 'persistence', 'lacunarity', 'exponent', 'water', 'terrace', 'islandStrength'];
+sliders.forEach(id => {
+  const el = document.getElementById(id);
+  const val = document.getElementById(id + 'Val');
+  el.addEventListener('input', () => {
+    val.textContent = parseFloat(el.value).toFixed(id === 'octaves' || id === 'terrace' ? 0 : 2);
+    scheduleGenerate();
+  });
+  val.textContent = parseFloat(el.value).toFixed(id === 'octaves' || id === 'terrace' ? 0 : 2);
+});
+document.getElementById('size').addEventListener('change', generate);
+document.getElementById('seed').addEventListener('change', generate);
+document.getElementById('island').addEventListener('change', generate);
+
+let generateTimer = null;
+function scheduleGenerate() {
+  clearTimeout(generateTimer);
+  generateTimer = setTimeout(generate, 80);
+}
+
+function randomSeed() {
+  document.getElementById('seed').value = Math.floor(Math.random() * 100000);
+  generate();
+}
+
+// =============== Presets ===============
+const presets = {
+  settlers:  { scale: 3.5, octaves: 6, persistence: 0.5,  lacunarity: 2.0, exponent: 1.8, water: 0.30, terrace: 0,  island: true,  islandStrength: 0.6 },
+  islands:   { scale: 2.8, octaves: 6, persistence: 0.55, lacunarity: 2.1, exponent: 2.2, water: 0.45, terrace: 0,  island: true,  islandStrength: 1.0 },
+  mountains: { scale: 2.5, octaves: 8, persistence: 0.55, lacunarity: 2.2, exponent: 2.8, water: 0.15, terrace: 0,  island: false, islandStrength: 0.3 },
+  valley:    { scale: 2.0, octaves: 5, persistence: 0.45, lacunarity: 2.0, exponent: 1.2, water: 0.35, terrace: 0,  island: true,  islandStrength: 0.4 },
+  plains:    { scale: 4.0, octaves: 4, persistence: 0.35, lacunarity: 2.0, exponent: 1.0, water: 0.20, terrace: 0,  island: false, islandStrength: 0.2 },
+  canyons:   { scale: 3.0, octaves: 6, persistence: 0.6,  lacunarity: 2.5, exponent: 1.5, water: 0.10, terrace: 8,  island: false, islandStrength: 0.2 }
+};
+function applyPreset(name) {
+  const p = presets[name];
+  if (!p) return;
+  for (const key in p) {
+    const el = document.getElementById(key);
+    if (!el) continue;
+    if (el.type === 'checkbox') el.checked = p[key];
+    else el.value = p[key];
+    const valEl = document.getElementById(key + 'Val');
+    if (valEl) valEl.textContent = parseFloat(p[key]).toFixed(key === 'octaves' || key === 'terrace' ? 0 : 2);
+  }
+  generate();
+}
+
+// =============== Generation ===============
+function generate() {
+  const size = parseInt(document.getElementById('size').value);
+  const seed = parseInt(document.getElementById('seed').value) || 0;
+  const scale = parseFloat(document.getElementById('scale').value);
+  const octaves = parseInt(document.getElementById('octaves').value);
+  const persistence = parseFloat(document.getElementById('persistence').value);
+  const lacunarity = parseFloat(document.getElementById('lacunarity').value);
+  const exponent = parseFloat(document.getElementById('exponent').value);
+  const water = parseFloat(document.getElementById('water').value);
+  const terrace = parseInt(document.getElementById('terrace').value);
+  const island = document.getElementById('island').checked;
+  const islandStrength = parseFloat(document.getElementById('islandStrength').value);
+
+  const status = document.getElementById('status');
+  status.textContent = '⏳ Генерация...';
+  currentSize = size;
+
+  // Для превью делаем downsampled версию если размер большой
+  const previewSize = Math.min(size, 512);
+  const useFullRes = size <= 512;
+
+  setTimeout(() => {
+    const noise = new PerlinNoise(seed);
+
+    // Работаем с полным разрешением для экспорта
+    heightData = new Float32Array(size * size);
+    let minH = Infinity, maxH = -Infinity;
+
+    for (let y = 0; y < size; y++) {
+      for (let x = 0; x < size; x++) {
+        const nx = (x / size) * scale;
+        const ny = (y / size) * scale;
+        let h = noise.fbm(nx, ny, octaves, persistence, lacunarity);
+
+        // Island mask (radial falloff)
+        if (island) {
+          const dx = (x / size - 0.5) * 2;
+          const dy = (y / size - 0.5) * 2;
+          const dist = Math.sqrt(dx * dx + dy * dy);
+          const mask = Math.max(0, 1 - Math.pow(dist, 2));
+          h = h * (1 - islandStrength) + h * mask * islandStrength;
+          // Дополнительно прижимаем края
+          h -= (1 - mask) * islandStrength * 0.5;
+        }
+
+        heightData[y * size + x] = h;
+        if (h < minH) minH = h;
+        if (h > maxH) maxH = h;
+      }
+    }
+
+    // Нормализация 0..1
+    const range = maxH - minH || 1;
+    for (let i = 0; i < heightData.length; i++) {
+      heightData[i] = (heightData[i] - minH) / range;
+    }
+
+    // Water leveling (прижимает всё ниже water level к этому уровню)
+    if (water > 0) {
+      for (let i = 0; i < heightData.length; i++) {
+        if (heightData[i] < water) {
+          // плавно опускаем, сохраняя форму дна
+          heightData[i] = heightData[i] * 0.3 + water * 0.2;
+        }
+      }
+    }
+
+    // Exponent (усиливает горы)
+    for (let i = 0; i < heightData.length; i++) {
+      heightData[i] = Math.pow(heightData[i], exponent);
+    }
+
+    // Терассирование
+    if (terrace > 0) {
+      for (let i = 0; i < heightData.length; i++) {
+        heightData[i] = Math.round(heightData[i] * terrace) / terrace;
+      }
+    }
+
+    // Финальная нормализация
+    minH = Infinity; maxH = -Infinity;
+    for (let i = 0; i < heightData.length; i++) {
+      if (heightData[i] < minH) minH = heightData[i];
+      if (heightData[i] > maxH) maxH = heightData[i];
+    }
+    const r2 = maxH - minH || 1;
+    for (let i = 0; i < heightData.length; i++) {
+      heightData[i] = (heightData[i] - minH) / r2;
+    }
+
+    drawPreviews(size, water);
+    status.textContent = `✓ Готово: ${size}×${size}`;
+  }, 10);
+}
+
+function drawPreviews(size, waterLevel) {
+  const hCanvas = document.getElementById('heightCanvas');
+  const cCanvas = document.getElementById('colorCanvas');
+  const previewSize = 512;
+  hCanvas.width = previewSize;
+  hCanvas.height = previewSize;
+  cCanvas.width = previewSize;
+  cCanvas.height = previewSize;
+
+  const hCtx = hCanvas.getContext('2d');
+  const cCtx = cCanvas.getContext('2d');
+  const hImg = hCtx.createImageData(previewSize, previewSize);
+  const cImg = cCtx.createImageData(previewSize, previewSize);
+
+  // Вычисляем нормаль для псевдо-освещения на цветном превью
+  const lightX = -0.5, lightY = -0.5, lightZ = 1.0;
+  const lightLen = Math.sqrt(lightX*lightX + lightY*lightY + lightZ*lightZ);
+  const lx = lightX/lightLen, ly = lightY/lightLen, lz = lightZ/lightLen;
+
+  for (let y = 0; y < previewSize; y++) {
+    for (let x = 0; x < previewSize; x++) {
+      // Сэмплируем из heightData
+      const sx = Math.floor((x / previewSize) * size);
+      const sy = Math.floor((y / previewSize) * size);
+      const h = heightData[sy * size + sx];
+      const idx = (y * previewSize + x) * 4;
+
+      // Heightmap (grayscale)
+      const g = Math.round(h * 255);
+      hImg.data[idx] = g;
+      hImg.data[idx+1] = g;
+      hImg.data[idx+2] = g;
+      hImg.data[idx+3] = 255;
+
+      // Color biomes + shading
+      let r, gr, b;
+      if (h < waterLevel + 0.02) {
+        // Глубокая вода
+        const depth = (waterLevel + 0.02 - h) / (waterLevel + 0.02);
+        r = 20 + (1-depth) * 30;
+        gr = 60 + (1-depth) * 60;
+        b = 120 + (1-depth) * 60;
+      } else if (h < waterLevel + 0.05) {
+        // Пляж
+        r = 220; gr = 200; b = 140;
+      } else if (h < 0.45) {
+        // Луга
+        const t = (h - waterLevel - 0.05) / 0.3;
+        r = 80 + t*40;
+        gr = 140 + t*30;
+        b = 50 + t*20;
+      } else if (h < 0.65) {
+        // Лес
+        r = 60; gr = 100; b = 40;
+      } else if (h < 0.82) {
+        // Скалы
+        const t = (h - 0.65) / 0.17;
+        r = 110 + t*40;
+        gr = 100 + t*40;
+        b = 90 + t*40;
+      } else {
+        // Снег
+        r = 230; gr = 235; b = 240;
+      }
+
+      // Простое освещение через нормаль
+      if (sx > 0 && sx < size-1 && sy > 0 && sy < size-1) {
+        const hL = heightData[sy * size + sx - 1];
+        const hR = heightData[sy * size + sx + 1];
+        const hU = heightData[(sy-1) * size + sx];
+        const hD = heightData[(sy+1) * size + sx];
+        const nxv = (hL - hR) * 5;
+        const nyv = (hU - hD) * 5;
+        const nzv = 1;
+        const nl = Math.sqrt(nxv*nxv + nyv*nyv + nzv*nzv);
+        const dot = (nxv/nl)*lx + (nyv/nl)*ly + (nzv/nl)*lz;
+        const shade = 0.6 + Math.max(0, dot) * 0.6;
+        r = Math.min(255, r * shade);
+        gr = Math.min(255, gr * shade);
+        b = Math.min(255, b * shade);
+      }
+
+      cImg.data[idx] = r;
+      cImg.data[idx+1] = gr;
+      cImg.data[idx+2] = b;
+      cImg.data[idx+3] = 255;
+    }
+  }
+  hCtx.putImageData(hImg, 0, 0);
+  cCtx.putImageData(cImg, 0, 0);
+}
+
+// =============== Export: 16-bit PNG ===============
+// Используем собственный PNG encoder для 16-bit grayscale (UE5 предпочитает именно это)
+function download16bit() {
+  if (!heightData) { alert('Сначала сгенерируй карту'); return; }
+  const size = currentSize;
+  const status = document.getElementById('status');
+  status.textContent = '⏳ Кодирование PNG 16-bit...';
+
+  setTimeout(() => {
+    // Готовим 16-bit данные (big-endian, как требует PNG)
+    const pixels = new Uint8Array(size * size * 2);
+    for (let i = 0; i < heightData.length; i++) {
+      const v = Math.round(heightData[i] * 65535);
+      pixels[i*2] = (v >> 8) & 0xFF;   // high byte
+      pixels[i*2+1] = v & 0xFF;        // low byte
+    }
+
+    const pngData = encodePNG16(pixels, size, size);
+    const blob = new Blob([pngData], { type: 'image/png' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `heightmap_${size}x${size}_seed${document.getElementById('seed').value}.png`;
+    a.click();
+    URL.revokeObjectURL(url);
+    status.textContent = `✓ Скачано: PNG 16-bit ${size}×${size}`;
+  }, 50);
+}
+
+// =============== Export: RAW .r16 (UE5 native) ===============
+function downloadRAW() {
+  if (!heightData) { alert('Сначала сгенерируй карту'); return; }
+  const size = currentSize;
+  // RAW .r16: 16-bit little-endian
+  const buffer = new ArrayBuffer(size * size * 2);
+  const view = new DataView(buffer);
+  for (let i = 0; i < heightData.length; i++) {
+    const v = Math.round(heightData[i] * 65535);
+    view.setUint16(i * 2, v, true); // little-endian
+  }
+  const blob = new Blob([buffer], { type: 'application/octet-stream' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `heightmap_${size}x${size}_seed${document.getElementById('seed').value}.r16`;
+  a.click();
+  URL.revokeObjectURL(url);
+  document.getElementById('status').textContent = `✓ Скачано: RAW .r16 ${size}×${size}`;
+}
+
+// =============== PNG 16-bit Grayscale Encoder ===============
+// Минимальный PNG encoder с поддержкой 16-bit grayscale (bit depth 16, color type 0)
+function encodePNG16(pixels, width, height) {
+  // pixels = Uint8Array of (width*height*2) bytes, big-endian 16-bit values
+  const signature = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]);
+
+  // IHDR
+  const ihdrData = new Uint8Array(13);
+  const ihdrView = new DataView(ihdrData.buffer);
+  ihdrView.setUint32(0, width, false);
+  ihdrView.setUint32(4, height, false);
+  ihdrData[8] = 16;  // bit depth
+  ihdrData[9] = 0;   // color type: grayscale
+  ihdrData[10] = 0;  // compression
+  ihdrData[11] = 0;  // filter
+  ihdrData[12] = 0;  // interlace
+
+  // IDAT: scanlines with filter byte 0 prepended
+  const scanlineLen = width * 2;
+  const rawLen = height * (scanlineLen + 1);
+  const raw = new Uint8Array(rawLen);
+  for (let y = 0; y < height; y++) {
+    raw[y * (scanlineLen + 1)] = 0; // filter: None
+    for (let x = 0; x < scanlineLen; x++) {
+      raw[y * (scanlineLen + 1) + 1 + x] = pixels[y * scanlineLen + x];
+    }
+  }
+
+  const compressed = deflate(raw);
+
+  const chunks = [];
+  chunks.push(signature);
+  chunks.push(makeChunk('IHDR', ihdrData));
+  chunks.push(makeChunk('IDAT', compressed));
+  chunks.push(makeChunk('IEND', new Uint8Array(0)));
+
+  let totalLen = 0;
+  for (const c of chunks) totalLen += c.length;
+  const out = new Uint8Array(totalLen);
+  let offset = 0;
+  for (const c of chunks) {
+    out.set(c, offset);
+    offset += c.length;
+  }
+  return out;
+}
+
+function makeChunk(type, data) {
+  const len = data.length;
+  const chunk = new Uint8Array(12 + len);
+  const view = new DataView(chunk.buffer);
+  view.setUint32(0, len, false);
+  for (let i = 0; i < 4; i++) chunk[4 + i] = type.charCodeAt(i);
+  chunk.set(data, 8);
+  // CRC over type + data
+  const crcData = new Uint8Array(4 + len);
+  for (let i = 0; i < 4; i++) crcData[i] = type.charCodeAt(i);
+  crcData.set(data, 4);
+  const crc = crc32(crcData);
+  view.setUint32(8 + len, crc, false);
+  return chunk;
+}
+
+// CRC32 for PNG
+const crcTable = (() => {
+  const t = new Uint32Array(256);
+  for (let n = 0; n < 256; n++) {
+    let c = n;
+    for (let k = 0; k < 8; k++) {
+      c = (c & 1) ? (0xEDB88320 ^ (c >>> 1)) : (c >>> 1);
+    }
+    t[n] = c >>> 0;
+  }
+  return t;
+})();
+function crc32(data) {
+  let crc = 0xFFFFFFFF;
+  for (let i = 0; i < data.length; i++) {
+    crc = (crc >>> 8) ^ crcTable[(crc ^ data[i]) & 0xFF];
+  }
+  return (crc ^ 0xFFFFFFFF) >>> 0;
+}
+
+// Deflate с использованием zlib wrapper (uncompressed blocks — просто, но работает)
+function deflate(data) {
+  // zlib header
+  const header = new Uint8Array([0x78, 0x01]); // CMF + FLG (no compression level)
+
+  // uncompressed deflate blocks: max 65535 bytes per block
+  const blocks = [];
+  const blockSize = 65535;
+  let pos = 0;
+  while (pos < data.length) {
+    const chunkLen = Math.min(blockSize, data.length - pos);
+    const isLast = (pos + chunkLen) >= data.length;
+    const block = new Uint8Array(5 + chunkLen);
+    block[0] = isLast ? 1 : 0; // BFINAL
+    block[1] = chunkLen & 0xFF;
+    block[2] = (chunkLen >> 8) & 0xFF;
+    block[3] = (~chunkLen) & 0xFF;
+    block[4] = ((~chunkLen) >> 8) & 0xFF;
+    for (let i = 0; i < chunkLen; i++) block[5 + i] = data[pos + i];
+    blocks.push(block);
+    pos += chunkLen;
+  }
+
+  // adler32
+  let a = 1, b = 0;
+  for (let i = 0; i < data.length; i++) {
+    a = (a + data[i]) % 65521;
+    b = (b + a) % 65521;
+  }
+  const adler = new Uint8Array(4);
+  adler[0] = (b >> 8) & 0xFF;
+  adler[1] = b & 0xFF;
+  adler[2] = (a >> 8) & 0xFF;
+  adler[3] = a & 0xFF;
+
+  let totalLen = header.length + adler.length;
+  for (const blk of blocks) totalLen += blk.length;
+  const out = new Uint8Array(totalLen);
+  let off = 0;
+  out.set(header, off); off += header.length;
+  for (const blk of blocks) { out.set(blk, off); off += blk.length; }
+  out.set(adler, off);
+  return out;
+}
+
+// =============== Start ===============
+generate();
+</script>
+</body>
+</html>
